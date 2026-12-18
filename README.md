@@ -1,5 +1,7 @@
 # Amazon eCommerce Lakehouse
 
+![Amazon eCommerce Lakehouse data flow](documentation/lakehouse-banner.png)
+
 This local lakehouse combines five synthetic marketplace CSVs with Kafka events in Apache Iceberg tables on MinIO. PySpark builds order and event facts, preserves pricing history, and computes session conversion. Airflow schedules the pipelines, and Great Expectations validates the data before the batch dashboard refreshes.
 
 [Architecture](#architecture) · [Verified results](#verified-results) · [Data dictionary](README_DATA_DICTIONARY.md) · [Local setup](#local-setup) · [Streaming demo](#streaming-demo)
