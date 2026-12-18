@@ -210,6 +210,4 @@ This repository extends the academic project developed by this team.
 - Mohamed Hanef
 - Ibraheem Aboraya
 
-## License
 
-No open-source license is currently specified.
