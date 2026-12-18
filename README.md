@@ -217,7 +217,13 @@ docker compose --env-file .env.example -f orchestration\docker-compose.yml confi
 
 ### Kafka-to-Gold integration check
 
-Start the `streaming_pipeline` DAG in Airflow or start `streaming_consumer.py` in a separate terminal. From the repository root, publish the same unique event twice:
+Start the `streaming_pipeline` DAG in Airflow, or launch the consumer in a separate terminal from the repository root:
+
+```powershell
+docker exec spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 /jobs/streaming_consumer.py
+```
+
+In another terminal from the repository root, publish the same unique event twice:
 
 ```powershell
 $eventId = "lakehouse-demo-001"
