@@ -1,0 +1,84 @@
+erDiagram
+    BRONZE_ORDERS ||--o{ GOLD_FACT_ORDERS : enriches
+    SILVER_DIM_PRODUCT ||--o{ GOLD_FACT_ORDERS : describes
+    BRONZE_PRODUCT_CATALOG ||--|| SILVER_DIM_PRODUCT : cleans
+    BRONZE_PRODUCT_PRICING ||--o{ SILVER_PRICING_SCD : preserves_history
+    BRONZE_USER_EVENTS ||--o{ SILVER_USER_EVENTS : batch_input
+    BRONZE_USER_EVENTS_STREAM ||--o{ SILVER_USER_EVENTS : streaming_input
+    SILVER_USER_EVENTS ||--o{ GOLD_FACT_USER_EVENTS : transforms
+    GOLD_FACT_ORDERS ||--o{ GOLD_ECOMMERCE_SUMMARY : aggregates
+    GOLD_FACT_USER_EVENTS ||--o{ GOLD_ECOMMERCE_SUMMARY : aggregates
+    BRONZE_REVIEWS ||--o{ GOLD_ECOMMERCE_SUMMARY : aggregates
+    GOLD_FACT_USER_EVENTS ||--o{ GOLD_SESSION_CONVERSION : rolls_up
+
+    BRONZE_ORDERS {
+        string order_id PK
+        timestamp event_time
+        timestamp arrival_time
+        string product_id FK
+    }
+    BRONZE_PRODUCT_CATALOG {
+        string product_id PK
+        string category
+        double base_price
+    }
+    BRONZE_PRODUCT_PRICING {
+        string pricing_sk PK
+        string product_id FK
+        date effective_from
+        date effective_to
+        boolean is_current
+    }
+    BRONZE_REVIEWS {
+        string review_id PK
+        string product_id FK
+        int rating
+    }
+    BRONZE_USER_EVENTS {
+        string event_id PK
+        string session_id
+        timestamp event_time
+    }
+    BRONZE_USER_EVENTS_STREAM {
+        string event_id PK
+        string session_id
+        timestamp event_time
+        boolean is_late_arrival
+    }
+    SILVER_DIM_PRODUCT {
+        string product_id PK
+        string category
+        string price_tier
+    }
+    SILVER_PRICING_SCD {
+        string pricing_sk PK
+        string product_id FK
+        boolean is_current
+    }
+    SILVER_USER_EVENTS {
+        string event_id PK
+        string session_id
+        timestamp event_time
+    }
+    GOLD_FACT_ORDERS {
+        string order_id PK
+        date order_date
+        string product_id FK
+    }
+    GOLD_FACT_USER_EVENTS {
+        string event_id PK
+        string session_id
+        date event_date
+    }
+    GOLD_ECOMMERCE_SUMMARY {
+        date summary_date
+        string category
+        string event_type
+        long event_count
+        double gross_revenue
+    }
+    GOLD_SESSION_CONVERSION {
+        string session_id PK
+        long total_events
+        int converted
+    }

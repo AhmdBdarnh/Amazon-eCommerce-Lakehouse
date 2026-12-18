@@ -1,0 +1,168 @@
+x-spark-common: &spark-common
+  build: ./spark
+  volumes:
+    - ./jobs:/jobs        # job scripts available at /jobs inside every container
+    - ../:/project_data   # project root CSVs available at /project_data
+  networks:
+    - lakehouse
+  environment:
+    PYSPARK_PYTHON: python3
+    PYSPARK_DRIVER_PYTHON: python3
+    AWS_REGION: us-east-1
+    AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env}
+    AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
+    DATAHUB_GMS_URL: ${DATAHUB_GMS_URL:-}
+    DATAHUB_GMS_TOKEN: ${DATAHUB_GMS_TOKEN:-}
+
+services:
+
+  great-expectations-docs:
+    image: nginx:1.27-alpine
+    container_name: great-expectations-docs
+    ports:
+      - "127.0.0.1:8086:80"
+    volumes:
+      - ./jobs/gx/gx/uncommitted/data_docs/local_site:/usr/share/nginx/html:ro
+    networks:
+      - lakehouse
+
+  # ── Object Storage ────────────────────────────────────────────────────────
+  minio:
+    build: ./minio
+    container_name: minio
+    ports:
+      - "127.0.0.1:9000:9000"     # S3-compatible API
+      - "127.0.0.1:9001:9001"     # Web console
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Copy .env.example to .env and set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Copy .env.example to .env and set MINIO_ROOT_PASSWORD}
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - lakehouse
+
+  # Creates the warehouse bucket on first start then exits
+  minio-init:
+    build: ./minio-init
+    container_name: minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Copy .env.example to .env and set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Copy .env.example to .env and set MINIO_ROOT_PASSWORD}
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_BUCKET: warehouse
+    networks:
+      - lakehouse
+
+  # ── Iceberg REST Catalog ──────────────────────────────────────────────────
+  iceberg-rest:
+    image: tabulario/iceberg-rest
+    container_name: iceberg-rest
+    ports:
+      - "127.0.0.1:8181:8181"
+    environment:
+      CATALOG_WAREHOUSE: s3://warehouse/
+      CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
+      CATALOG_S3_ENDPOINT: http://minio:9000
+      CATALOG_S3_PATH__STYLE__ACCESS: "true"
+      CATALOG_S3_ACCESS__KEY__ID: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env}
+      CATALOG_S3_SECRET__ACCESS__KEY: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
+      CATALOG_S3_REGION: us-east-1
+      AWS_REGION: us-east-1
+    depends_on:
+      minio:
+        condition: service_healthy
+    networks:
+      - lakehouse
+
+  # ── Spark Cluster (standalone mode) ──────────────────────────────────────
+  spark-master:
+    <<: *spark-common
+    container_name: spark-master
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.master.Master
+      - --host
+      - spark-master
+      - --port
+      - "7077"
+      - --webui-port
+      - "8080"
+    ports:
+      - "127.0.0.1:8080:8080"     # Spark master web UI
+
+  spark-worker-1:
+    <<: *spark-common
+    container_name: spark-worker-1
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.worker.Worker
+      - spark://spark-master:7077
+      - --webui-port
+      - "8081"
+      - --memory
+      - 2g
+      - --cores
+      - "2"
+    ports:
+      - "127.0.0.1:8081:8081"     # Worker web UI
+    depends_on:
+      - spark-master
+
+  spark-worker-2:
+    <<: *spark-common
+    container_name: spark-worker-2
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.worker.Worker
+      - spark://spark-master:7077
+      - --webui-port
+      - "8081"
+      - --memory
+      - 2g
+      - --cores
+      - "2"
+    ports:
+      - "127.0.0.1:8082:8081"     # Worker web UI
+    depends_on:
+      - spark-master
+
+  spark-job-runner:
+    <<: *spark-common
+    container_name: spark-job-runner
+    entrypoint: ["python3", "/jobs/spark_job_runner.py"]
+    environment:
+      PYSPARK_PYTHON: python3
+      PYSPARK_DRIVER_PYTHON: python3
+      SPARK_MASTER_URL: spark://spark-master:7077
+      SPARK_JOB_RUNNER_TOKEN: ${SPARK_JOB_RUNNER_TOKEN:?Set SPARK_JOB_RUNNER_TOKEN in .env}
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
+      DATAHUB_GMS_URL: ${DATAHUB_GMS_URL:-}
+      DATAHUB_GMS_TOKEN: ${DATAHUB_GMS_TOKEN:-}
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8793/health', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      - spark-master
+
+# ── Shared network ────────────────────────────────────────────────────────────
+# The streaming and orchestration stacks will attach to this same network
+networks:
+  lakehouse:
+    driver: bridge
+    name: lakehouse
+
+volumes:
+  minio_data:

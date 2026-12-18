@@ -1,0 +1,25 @@
+flowchart TB
+    subgraph Batch["Batch path"]
+        CSV["CSV snapshots"] --> BronzeBatch["Bronze Iceberg<br/>orders, products, pricing, reviews, user_events"]
+        BronzeBatch --> Dim["Silver dimensions<br/>dim_product + pricing SCD2"]
+        BronzeBatch --> Unified["Silver user_events<br/>batch + Kafka stream; MERGE on event_id"]
+        Dim --> Facts["Gold facts<br/>fact_orders + fact_user_events"]
+        Unified --> Facts
+        Facts --> Aggs["Gold aggregates<br/>ecommerce_summary + session conversion"]
+        Aggs --> Quality["Quality gates"]
+        Quality --> DDocs["Dashboard + Data Docs"]
+    end
+
+    subgraph Stream["Streaming path"]
+        Producer["Python CSV/event producer"] --> Topic["Kafka: user_events"]
+        Topic --> Consumer["Spark Structured Streaming"]
+        Consumer --> Checkpoint["MinIO checkpoint<br/>offset recovery"]
+        Consumer --> BronzeStream["Bronze Iceberg<br/>user_events_stream"]
+        BronzeStream --> Unified
+    end
+
+    Orchestrator["Airflow"] -. authenticated requests .-> Runner["Spark job runner"]
+    Runner -. daily .-> BronzeBatch
+    Runner -. hourly .-> Consumer
+    Runner -. refresh .-> Unified
+    Runner -. refresh .-> Facts

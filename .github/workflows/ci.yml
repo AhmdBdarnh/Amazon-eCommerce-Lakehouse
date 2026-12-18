@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile Python sources
+        run: python -m compileall -q processing/jobs streaming/producer orchestration/dags
+      - name: Run unit tests
+        run: python -m unittest discover -s processing/tests -v
+      - name: Validate Compose files
+        run: |
+          docker compose --env-file .env.example -f processing/docker-compose.yml config --quiet
+          docker compose --env-file .env.example -f streaming/docker-compose.yml config --quiet
+          docker compose --env-file .env.example -f orchestration/docker-compose.yml config --quiet

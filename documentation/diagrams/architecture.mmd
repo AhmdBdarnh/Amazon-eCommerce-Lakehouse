@@ -1,0 +1,51 @@
+flowchart LR
+    subgraph Inputs
+        CSV["Synthetic batch CSV files"]
+        Kafka["Kafka topic: user_events"]
+    end
+
+    subgraph Orchestration["Airflow + PostgreSQL"]
+        BatchDAG["batch_pipeline DAG"]
+        StreamDAG["streaming_pipeline DAG"]
+        Runner["Authenticated allowlisted Spark job runner"]
+    end
+
+    subgraph Processing["Spark 3.5.1"]
+        BatchIngest["bronze_ingestion.py"]
+        StreamIngest["streaming_consumer.py<br/>checkpoint + watermark"]
+        Silver["silver_dimensions.py<br/>keyed Iceberg MERGE"]
+        Gold["gold_facts.py<br/>keyed Iceberg MERGE"]
+        Checks["Data quality + GX"]
+        Dashboard["Business dashboard"]
+    end
+
+    subgraph Observability["Quality + metadata"]
+        GX["Great Expectations + Data Docs"]
+        DataHub["DataHub REST emitter -> local GMS (optional)"]
+    end
+
+    subgraph Lake["Iceberg REST + MinIO"]
+        BronzeBatch[("Bronze batch tables")]
+        BronzeStream[("Bronze user_events_stream")]
+        SilverTables[("Silver dimensions + user_events")]
+        GoldTables[("Gold facts + aggregates")]
+    end
+
+    CSV --> BatchIngest --> BronzeBatch
+    Kafka --> StreamIngest --> BronzeStream
+    BronzeBatch --> Silver
+    BronzeStream --> Silver
+    Silver --> SilverTables --> Gold
+    BronzeBatch --> Gold
+    Gold --> GoldTables --> Checks
+    Checks --> Dashboard
+    BatchDAG -. authenticated requests .-> Runner
+    StreamDAG -. authenticated requests .-> Runner
+    Runner --> BatchIngest
+    Runner --> StreamIngest
+    Runner --> Silver
+    Runner --> Gold
+    Runner --> Checks
+    Checks --> GX
+    Checks --> DataHub
+    DataHub -. metadata + lineage .-> GoldTables
